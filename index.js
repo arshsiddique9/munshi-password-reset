@@ -21,7 +21,26 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // ------ Firebase Admin SDK Initialization ------
-const serviceAccount = require('./firebase-admin-sdk.json');
+// Use environment variable if available, otherwise fallback to file (for local dev)
+let serviceAccount;
+if (process.env.FIREBASE_SERVICE_ACCOUNT) {
+    try {
+        serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+        console.log('✅ Firebase initialized using environment variable');
+    } catch (e) {
+        console.error('❌ Failed to parse FIREBASE_SERVICE_ACCOUNT:', e.message);
+        process.exit(1);
+    }
+} else {
+    try {
+        serviceAccount = require('./firebase-admin-sdk.json');
+        console.log('✅ Firebase initialized using local file');
+    } catch (e) {
+        console.error('❌ No Firebase credentials found. Set FIREBASE_SERVICE_ACCOUNT env var or place firebase-admin-sdk.json');
+        process.exit(1);
+    }
+}
+
 admin.initializeApp({
     credential: admin.credential.cert(serviceAccount),
 });
@@ -60,7 +79,7 @@ async function sendResetEmail(toEmail, resetLink) {
     `;
 
     const brevoPayload = {
-        sender: { name: process.env.BREVO_SENDER_NAME, email: process.env.BREVO_SENDER_EMAIL },
+        sender: { name: process.env.BREVO_SENDER_NAME || 'Munshi', email: process.env.BREVO_SENDER_EMAIL },
         to: [{ email: toEmail }],
         subject: 'Reset Your Munshi Password',
         htmlContent: htmlContent,
@@ -97,10 +116,11 @@ app.post('/api/forgot-password', async (req, res) => {
         if (!user) return res.status(404).json({ error: 'No account found with this email.' });
 
         const token = crypto.randomBytes(32).toString('hex');
-        const expiresAt = Date.now() + 60 * 60 * 1000;
+        const expiresAt = Date.now() + 60 * 60 * 1000; // 1 hour
         db.run(`INSERT OR REPLACE INTO reset_tokens (token, email, expires_at) VALUES (?, ?, ?)`, [token, email, expiresAt]);
 
-        const resetLink = `${process.env.BASE_URL}/reset?token=${token}`;
+        const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+        const resetLink = `${baseUrl}/reset?token=${token}`;
         await sendResetEmail(email, resetLink);
         res.json({ success: true, message: 'Reset link sent to your email.' });
     } catch (error) {
@@ -206,5 +226,5 @@ app.post('/api/reset-password', async (req, res) => {
     }
 });
 
-const PORT = process.env.PORT || 20340;
+const PORT = process.env.PORT || 3000;
 app.listen(PORT, '0.0.0.0', () => console.log(`✅ Password reset server running on port ${PORT}`));
