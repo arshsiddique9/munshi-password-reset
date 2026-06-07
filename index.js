@@ -20,8 +20,7 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// ------ Firebase Admin SDK Initialization ------
-// Use environment variable if available, otherwise fallback to file (for local dev)
+// ------ Firebase Admin SDK Initialization (with better error logging) ------
 let serviceAccount;
 if (process.env.FIREBASE_SERVICE_ACCOUNT) {
     try {
@@ -112,14 +111,17 @@ app.post('/api/forgot-password', async (req, res) => {
     if (!email) return res.status(400).json({ error: 'Email required' });
 
     try {
-        const user = await admin.auth().getUserByEmail(email).catch(() => null);
+        const user = await admin.auth().getUserByEmail(email).catch((err) => {
+            console.log(`User not found: ${email}`);
+            return null;
+        });
         if (!user) return res.status(404).json({ error: 'No account found with this email.' });
 
         const token = crypto.randomBytes(32).toString('hex');
         const expiresAt = Date.now() + 60 * 60 * 1000; // 1 hour
         db.run(`INSERT OR REPLACE INTO reset_tokens (token, email, expires_at) VALUES (?, ?, ?)`, [token, email, expiresAt]);
 
-        const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+        const baseUrl = process.env.BASE_URL || `https://munshi-password-reset.onrender.com`;
         const resetLink = `${baseUrl}/reset?token=${token}`;
         await sendResetEmail(email, resetLink);
         res.json({ success: true, message: 'Reset link sent to your email.' });
